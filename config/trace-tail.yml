@@ -1,0 +1,7 @@
+# trace-tail configuration
+# Fields are printed after the message, in the order given.
+fields:
+  - service
+  - trace_id
+max_lines: 200
+color: auto
