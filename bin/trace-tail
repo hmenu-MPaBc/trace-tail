@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# trace-tail: pretty-print JSONL traces without jq.
+set -euo pipefail
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+LIB_DIR="$SCRIPT_DIR/../lib"
+
+# shellcheck source=../lib/config.sh
+. "$LIB_DIR/config.sh"
+# shellcheck source=../lib/format.sh
+. "$LIB_DIR/format.sh"
+
+usage() {
+    cat <<'EOF'
+trace-tail - pretty-print JSONL traces in the terminal
+
+Usage: trace-tail [options] [file]
+
+Options:
+  -f, --file PATH     read traces from PATH (default: stdin)
+  -F, --follow        keep the file open and stream appended lines
+  -c, --config PATH   load a YAML config file
+      --fields LIST   comma separated keys appended after the message
+      --color WHEN    always, never, or auto (default: auto)
+  -n, --max N         stop after N input lines (default: 200)
+  -h, --help          show this help
+
+Exit codes: 0 ok, 1 read error, 2 usage error.
+EOF
+}
+
+SOURCE=""
+FOLLOW=0
+CONFIG_FILE=""
+CLI_FIELDS=""
+CLI_COLOR=""
+CLI_MAX=""
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -f|--file) SOURCE=${2:?missing file}; shift 2 ;;
+        -F|--follow) FOLLOW=1; shift ;;
+        -c|--config) CONFIG_FILE=${2:?missing config}; shift 2 ;;
+        --fields) CLI_FIELDS=${2:?missing fields}; shift 2 ;;
+        --color) CLI_COLOR=${2:?missing color}; shift 2 ;;
+        -n|--max) CLI_MAX=${2:?missing count}; shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        -*) usage >&2; exit 2 ;;
+        *) SOURCE=$1; shift ;;
+    esac
+done
+
+if [ -n "$CONFIG_FILE" ]; then
+    if [ ! -r "$CONFIG_FILE" ]; then
+        printf 'trace-tail: cannot read config %s\n' "$CONFIG_FILE" >&2
+        exit 1
+    fi
+    load_config "$CONFIG_FILE"
+fi
+
+FIELDS=${CLI_FIELDS:-$TRACE_TAIL_FIELDS}
+MAX_LINES=${CLI_MAX:-$TRACE_TAIL_MAX}
+COLOR=${CLI_COLOR:-$TRACE_TAIL_COLOR}
+
+case "$COLOR" in
+    always) COLOR_FLAG=always ;;
+    never) COLOR_FLAG=never ;;
+    auto)
+        if [ -t 1 ]; then
+            COLOR_FLAG=always
+        else
+            COLOR_FLAG=never
+        fi
+        ;;
+    *)
+        printf 'trace-tail: unknown color mode %s\n' "$COLOR" >&2
+        exit 2
+        ;;
+esac
+
+emit() {
+    local line
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        format_line "$line" "$FIELDS" "$COLOR_FLAG"
+    done
+}
+
+if [ -n "$SOURCE" ]; then
+    if [ ! -r "$SOURCE" ]; then
+        printf 'trace-tail: cannot read %s\n' "$SOURCE" >&2
+        exit 1
+    fi
+    if [ "$FOLLOW" -eq 1 ]; then
+        tail -n "$MAX_LINES" -f "$SOURCE" | emit
+    else
+        head -n "$MAX_LINES" "$SOURCE" | emit
+    fi
+else
+    head -n "$MAX_LINES" | emit
+fi
