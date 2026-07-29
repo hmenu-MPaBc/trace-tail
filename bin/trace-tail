@@ -62,6 +62,13 @@ FIELDS=${CLI_FIELDS:-$TRACE_TAIL_FIELDS}
 MAX_LINES=${CLI_MAX:-$TRACE_TAIL_MAX}
 COLOR=${CLI_COLOR:-$TRACE_TAIL_COLOR}
 
+case "$MAX_LINES" in
+    ''|*[!0-9]*)
+        printf 'trace-tail: --max expects a number\n' >&2
+        exit 2
+        ;;
+esac
+
 case "$COLOR" in
     always) COLOR_FLAG=always ;;
     never) COLOR_FLAG=never ;;
